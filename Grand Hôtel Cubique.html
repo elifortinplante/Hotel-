@@ -1,4 +1,11 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+</head>
+<body>
 <title>Grand Hôtel Cubique</title>
 <meta name="claude:search" content="Jeu 3D de gestion d'hôtel en blocs, style Roblox, jouable au téléphone. On accueille des clients, nettoie les chambres, embauche des employés, attire des visiteurs riches et ajoute des étages reliés par un ascenseur.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -144,9 +151,36 @@ function moveCrowd(dt){
     tilt(m,true,dt);
     if(d<=step){p.x=tx;p.z=tz;w.path.shift()}else{p.x+=dx/d*step;p.z+=dz/d*step;m.rotation.y=Math.atan2(dx,dz)}}
 }
+function broom(parent,x,y,z){
+  const b=new THREE.Group();b.position.set(x,y,z);parent.add(b);
+  box(b,.14,2.5,.14,0x9b6a3c,0,-.3,0);box(b,.75,.14,.3,0xd7263d,0,-1.5,0);box(b,.8,.28,.34,0xf2c14e,0,-1.7,0);return b}
+function sweep(b,t,amp){b.rotation.set(-.3,0,Math.sin(t*9)*amp)}
+// femmes de ménage : une par étage, elle marche jusqu'à la chambre sale puis balaie
+let maids=[],maidView=null;
+function maidPath(mo,x,z){
+  const s=Math.sign(x)||1,side=Math.sign(mo.x)||1,path=[];
+  if(Math.abs(mo.x)>4.5&&mo.z>-7)path.push([side*3.5,mo.z]);
+  if(side!==s)path.push([side*3.5,-4],[s*3.5,-4]);
+  path.push([s*3.5,z],[x,z]);return path}
+function maidStep(f,d,dt){
+  const mo=maids[f]||(maids[f]={x:6,z:-9,path:[],r:null,t:0,end:0,moving:false});
+  if(mo.r&&mo.r.s!==3){mo.r=null;mo.path=maidPath(mo,3.5,-6)}
+  if(!mo.r){const r=d.rooms.find(r=>r.s===3);
+    if(r){const[x,z]=ROOMS[d.rooms.indexOf(r)];mo.r=r;mo.t=0;mo.path=maidPath(mo,x-Math.sign(x)*.8,z+1)}
+    else if(!mo.path.length){mo.end^=1;mo.path=maidPath(mo,3.5,mo.end?1:-6)}}
+  mo.moving=mo.path.length>0;
+  if(mo.moving){const[tx,tz]=mo.path[0],dx=tx-mo.x,dz=tz-mo.z,l=Math.hypot(dx,dz),step=(mo.r?5:2)*dt;
+    if(l<=step){mo.x=tx;mo.z=tz;mo.path.shift()}else{mo.x+=dx/l*step;mo.z+=dz/l*step;mo.a=Math.atan2(dx,dz)}
+    return false}
+  if(mo.r&&(mo.t+=dt)>4){mo.r.s=1;mo.r=null;return true}
+  return false}
+function maidDraw(time){
+  if(!maidView)return;const mo=maids[maidView.f];if(!mo)return;const{m,b}=maidView,busy=mo.r&&!mo.moving;
+  m.position.set(mo.x,maidView.f*H+(mo.moving?Math.abs(Math.sin(time*9))*.15:0),mo.z);m.rotation.y=busy?mo.a+Math.sin(time*4)*.5:mo.a||0;
+  sweep(b,time,busy?.65:mo.moving?.12:0)}
 function guestLook(rich){return rich?[0x111111,0xffc233]:[[0x2ecc71,0xe67e22,0x9b59b6,0x1abc9c][Math.floor(Math.random()*4)],0]}
 function build(){
-  [...tower.children].forEach(drop);solids=[];pads=[];views=[];staff=[];
+  [...tower.children].forEach(drop);solids=[];pads=[];views=[];staff=[];maidView=null;
   if(crowdFloor!==cur){clearCrowd();crowdFloor=cur}
   for(let f=Math.max(0,cur-5);f<=cur;f++){
     const g=new THREE.Group();tower.add(g);const y=f*H,d=S.floors[f],here=f===cur;
@@ -174,7 +208,8 @@ function build(){
       if(!r.suite){const c=suiteCost(f);pad(g,side*3.4,z+1.4,y,0xe09a00,['Suite de luxe',fmt(c)],()=>r.s!==2&&pay(c,()=>r.suite=true,'Suite prête pour les riches !'),2)}
     });
     const hire=(x,z,key,obj,name,c,body,px,pz,msg)=>{
-      if(obj[key]){const p=person(g,body,0xffffff);p.position.set(px,y,pz);staff.push(p)}
+      if(obj[key]&&key==='maid'){const p=person(g,body,0xffffff);maidView={m:p,b:broom(p,.3,1.75,.6),f}}
+      else if(obj[key]){const p=person(g,body,0xffffff);p.position.set(px,y,pz);staff.push(p)}
       else pad(g,x,z,y,0x7b5cff,[name,fmt(c)],()=>pay(c,()=>obj[key]=true,msg))};
     hire(6,-9,'maid',d,'Ménage',500*Math.pow(3,f),0xff7d9c,6,-9,'Femme de ménage embauchée !');
     if(f===0){
@@ -237,10 +272,10 @@ function goTo(f){
 }
 $('up').onclick=()=>goTo(cur+1);$('down').onclick=()=>goTo(cur-1);$('bottom').onclick=()=>goTo(0);$('summit').onclick=()=>goTo(S.floors.length-1);
 let armedReset=0;
-$('reset').onclick=()=>{if(Date.now()-armedReset<3000){clearCrowd();S=fresh();queue=[];cur=0;ride=null;cab.visible=false;pos.x=0;pos.z=-3;pos.y=0;save();build();armedReset=0;$('reset').textContent='Recommencer'}else{armedReset=Date.now();$('reset').textContent='Toucher pour effacer';setTimeout(()=>$('reset').textContent='Recommencer',3000)}};
+$('reset').onclick=()=>{if(Date.now()-armedReset<3000){clearCrowd();S=fresh();queue=[];maids=[];cur=0;ride=null;cab.visible=false;pos.x=0;pos.z=-3;pos.y=0;save();build();armedReset=0;$('reset').textContent='Recommencer'}else{armedReset=Date.now();$('reset').textContent='Toucher pour effacer';setTimeout(()=>$('reset').textContent='Recommencer',3000)}};
 
 // déroulement de l'hôtel
-let arrive=2,recepT=0,work=0;const maidT=[];
+let arrive=2,recepT=0,work=0,cleaning=false;
 const freeRoom=rich=>{for(let f=0;f<S.floors.length;f++){if(S.floors[f].build>0)continue;const i=S.floors[f].rooms.findIndex(r=>r.s===1&&(!rich||r.suite));if(i>=0)return{f,r:S.floors[f].rooms[i]}}return null};
 function newGuest(){
   const suites=all().some(r=>r.suite),rich=suites&&Math.random()<.1+stars()*.06;
@@ -261,11 +296,12 @@ function simulate(dt){
   S.floors.forEach((d,f)=>{
     if(d.build>0){d.build-=dt;if(d.build<=0){d.build=0;d.rooms[0].s=1;toast('Étage '+(f+1)+' terminé !');changed=true}return}
     d.rooms.forEach(r=>{if(r.s===2&&(r.t-=dt)<=0){const v=price(f,r);S.money+=v;r.s=3;r.coming=false;goOut(f,r);toast((r.rich?'Le riche paie ':'Un client paie ')+fmt(v));beep(880,1320);changed=true}});
-    if(d.maid){const r=d.rooms.find(r=>r.s===3);if(r){if((maidT[f]=(maidT[f]||0)+dt)>4){r.s=1;maidT[f]=0;changed=true}}}
+    if(d.maid&&maidStep(f,d,dt))changed=true;
   });
   if(S.recep&&queue.length){if((recepT+=dt)>2.5){recepT=0;checkIn()}}
   if(changed){save();build()}
 }
+const myBroom=broom(hero,0,1.75,.75);myBroom.visible=false;
 // travail du joueur : rester sur place pour remplir la barre
 function playerWork(dt){
   let task=null;
@@ -274,6 +310,7 @@ function playerWork(dt){
       task=freeRoom(queue[0].rich)?{t:'Enregistrement…',d:1.5,go:checkIn}:{t:queue[0].rich?'Il veut une suite libre':'Aucune chambre propre',d:0};
     S.floors[cur].rooms.forEach((r,i)=>{if(r.s===3&&Math.abs(pos.x-ROOMS[i][0])<3&&Math.abs(pos.z-ROOMS[i][1])<3)task={t:'Ménage…',d:2.5,go:()=>{r.s=1;toast('Chambre propre !');beep(440,880);save();build()}}});
   }
+  cleaning=!!task&&task.t==='Ménage…';
   work=task&&task.d?work+dt/task.d:0;
   $('work').hidden=!task;if(task){$('work').textContent=task.t;$('work').style.setProperty('--p',Math.min(1,work)*100+'%')}
   if(work>=1){work=0;task.go()}
@@ -321,6 +358,8 @@ function frame(now){
   doorOpen+=((near?1:0)-doorOpen)*Math.min(1,dt*8);
   for(const d of doors){d.position.x=d.userData.side*(1.45+1.4*doorOpen);d.scale.x=1-.93*doorOpen;d.visible=!ride}
   const sw=Math.sin(walk)*.7;legL.rotation.x=sw;legR.rotation.x=-sw;armL.rotation.x=-sw;armR.rotation.x=sw;
+  myBroom.visible=cleaning;if(cleaning){sweep(myBroom,time,.6);armL.rotation.x=armR.rotation.x=-1.1+Math.sin(time*9)*.25}
+  maidDraw(time);
   const dist=cam.aspect<1?19:15,hy=hero.position.y,sp=Math.sin(pitch);
   let r=dist;if(sp<0)r=Math.min(r,1.5/-sp);else if(cur<S.floors.length-1&&sp>0)r=Math.min(r,4.5/sp);
   cam.position.set(hero.position.x+Math.sin(yaw)*Math.cos(pitch)*r,hy+2+sp*r,hero.position.z+Math.cos(yaw)*Math.cos(pitch)*r);
@@ -335,5 +374,5 @@ build();requestAnimationFrame(frame);
 if(document.fonts)document.fonts.ready.then(()=>{if(!ride)build()});
 })();
 </script>
-
-</body></html>
+</body>
+</html>
